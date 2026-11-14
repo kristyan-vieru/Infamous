@@ -2,82 +2,82 @@
 
 **Flag: `SIGMOID_TANH`**
 
-## 1. Ce este binarul
+## 1. What the binary is
 
-`marathon-lab` este o aplicație Python 3.12 + pygame + numpy, compilată cu **Nuitka** în modul *onefile*.
+`marathon-lab` is a Python 3.12 + pygame + numpy application, compiled with **Nuitka** in *onefile* mode.
 
-### Structura executabilului
+### Executable structure
 
-- În executabil există un payload care începe cu markerul `KAY`, urmat de un cadru **zstd** (`28 B5 2F FD`).
-- Decomprimat, payload-ul e o listă de fișiere, fiecare cu forma: nume (UTF‑16, terminat cu `\0`) + dimensiune (8 octeți, little-endian) + conținut.
-- Fișierele importante:
-  - `main.dll` (pe Windows) / binarul principal (pe Linux): codul aplicației, compilat în C;
-  - `lab/proven.npy`: 1.902 ponderi `float32` ale unei rețele neuronale;
-  - bibliotecile pygame, SDL2, numpy și runtime-ul Python.
+- The executable contains a payload that starts with the marker `KAY`, followed by a **zstd** frame (`28 B5 2F FD`).
+- Once decompressed, the payload is a list of files, each stored as: name (UTF‑16, `\0`-terminated) + size (8 bytes, little-endian) + content.
+- The important files:
+  - `main.dll` (Windows) / the main binary (Linux): the application code, compiled to C;
+  - `lab/proven.npy`: 1,902 `float32` weights of a neural network;
+  - the pygame, SDL2 and numpy libraries and the Python runtime.
 
-### Modulele aplicației
+### Application modules
 
-Nuitka păstrează în clar constantele modulelor (nume, șiruri, numere). Aplicația are cinci module:
+Nuitka keeps each module's constants (names, strings, numbers) in plain form. The application has five modules:
 
-| Modul | Rol |
+| Module | Role |
 | --- | --- |
-| `lab.level` | harta nivelului: `TILES`, `PIPE`, `BRICK`, `QUESTION`, `POLE`, `COIN_SITES`, `COIN_ROW`, `ENEMY_SPAWNS` |
-| `lab.engine` | fizica și mediul (`MarathonEnv`, `_collect_coins`, `coins_got`, `stomps`) |
-| `lab.brain` | rețeaua neuronală (`Brain.genome`, `from_genome`) |
-| `lab.evolution` | algoritmul genetic: populație, generații |
-| `lab.fitness` | funcția de recompensă |
+| `lab.level` | level map: `TILES`, `PIPE`, `BRICK`, `QUESTION`, `POLE`, `COIN_SITES`, `COIN_ROW`, `ENEMY_SPAWNS` |
+| `lab.engine` | physics and environment (`MarathonEnv`, `_collect_coins`, `coins_got`, `stomps`) |
+| `lab.brain` | the neural network (`Brain.genome`, `from_genome`) |
+| `lab.evolution` | the genetic algorithm: population, generations |
+| `lab.fitness` | the reward function |
 
-## 2. Unde e ascuns mesajul: `lab.fitness`
+## 2. Where the message is hidden: `lab.fitness`
 
-Blob-ul de constante al modulului `lab.fitness` conține:
+The constant blob of the `lab.fitness` module contains:
 
 ```
 _BASIS, _spread, TIME_COST, PROGRESS, coins_taken, _SIGN, COIN_WEIGHT,
 DEATH, WIN, _terms, COIN_SITES, COIN_ROW, reward
-131, 7, 1048575 (= 0xFFFFF, mască pe 20 de biți)
+131, 7, 1048575 (= 0xFFFFF, a 20-bit mask)
 1.0, 0.01, 25.0, 0.0, 150.0
 919247
 ```
 
-Interpretare:
-- recompensa e formată din progres, timp, moarte, câștig (WIN = 150) și un termen pentru monede (`COIN_WEIGHT`);
-- fiecare monedă are un **semn** (`_SIGN`), derivat dintr-o valoare pe **20 de biți**;
-- nivelul are exact **20 de monede**, toate identice ca aspect.
+Interpretation:
+- the reward is built from progress, time, death, winning (WIN = 150) and a coin term (`COIN_WEIGHT`);
+- each coin has a **sign** (`_SIGN`), derived from a **20-bit** value;
+- the level has exactly **20 coins**, all identical in appearance.
 
-Deci unele monede sunt **recompensate**, iar altele **penalizate**. Un agent antrenat complet învață:
-- să sară după monedele cu semn pozitiv, chiar dacă nu are nevoie de ele ca să termine nivelul;
-- să treacă pe lângă monedele cu semn negativ, chiar dacă i-ar fi ușor să le ia.
+So some coins are **rewarded** and others are **penalised**. A fully trained agent learns to:
+- jump for the coins with a positive sign, even though it doesn't need them to finish the level;
+- run past the coins with a negative sign, even when they would be easy to take.
 
-Asta e „obiceiul” din poveste: *„he goes out of his way for things he should walk past, and walks past things he should want”*.
+This is the "habit" from the story: *"he goes out of his way for things he should walk past, and walks past things he should want"*.
 
-## 3. Rularea aplicației
+## 3. Running the application
 
-- Aplicația s-a rulat local (Linux: `chmod +x marathon-lab-linux-x86_64`).
-- Populația pornește aleator și învață nivelul în timp real.
-- Viteza de simulare a fost dusă la maximum pentru antrenare.
-- După câteva sute de generații, cel mai bun agent ajunge constant la steag.
-- Antrenarea a mai continuat până când comportamentul celui mai bun agent nu s-a mai schimbat de la o generație la alta.
+- The application was run locally (Linux: `chmod +x marathon-lab-linux-x86_64`).
+- The population starts random and learns the level in real time.
+- The simulation speed was set to maximum for training.
+- After a few hundred generations, the best agent consistently reaches the flagpole.
+- Training continued until the best agent's behaviour stopped changing from one generation to the next.
 
-Apoi, în modul **BEST ONLY** și la viteză mică, am urmărit pentru fiecare dintre cele 20 de monede dacă agentul o ia sau o lasă. Tiparul a fost identic de la o rulare la alta.
+Then, in **BEST ONLY** mode at low speed, I checked for each of the 20 coins whether the agent takes it or leaves it. The pattern was identical from run to run.
 
-## 4. Tiparul și decodarea
+## 4. The pattern and the decoding
 
-Monedele, în ordinea din nivel, de la stânga la dreapta (● luată, ○ ocolită):
+The coins in level order, left to right (● taken, ○ skipped):
 
 ```
 1-5      6-10     11-15    16-20
 ● ○ ● ○ ○  ○ ○ ○ ○ ●  ○ ● ● ● ○  ○ ● ○ ○ ○
 ```
 
-Considerăm *luată* = 1 și *ocolită* = 0 și împărțim cei 20 de biți în 4 grupuri de câte 5 biți, adică o literă A–Z pe grup (A = 1):
+Treat *taken* = 1 and *skipped* = 0, and split the 20 bits into 4 groups of 5 bits, one letter A–Z per group (A = 1):
 
-| Biți | Valoare | Literă |
+| Bits | Value | Letter |
 | --- | --- | --- |
 | `10100` | 20 | **T** |
 | `00001` | 1 | **A** |
 | `01110` | 14 | **N** |
 | `01000` | 8 | **H** |
 
-Rezultatul este **TANH**: tangenta hiperbolică, funcția de activare „soră” cu sigmoida. Se potrivește cu prefixul flagului.
+The result is **TANH**: the hyperbolic tangent, the "sister" activation function of the sigmoid. It matches the flag's prefix.
 
 **Flag: `SIGMOID_TANH`**
