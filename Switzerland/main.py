@@ -3,7 +3,7 @@ from sklearn.tree import DecisionTreeClassifier
 
 
 def main() -> None:
-    df = pd.read_csv("train-input.csv")
+    df = pd.read_csv("test-input.csv")
     target_col = "slab_released" if "slab_released" in df.columns else df.columns[-1]
 
     X = df.drop(columns=[target_col])
@@ -21,6 +21,7 @@ def main() -> None:
 
     with open("test-output.txt", "w", encoding="utf-8") as f:
         f.write(f"SIGMOID_{word}\n")
+
 
 if __name__ == "__main__":
     main()
