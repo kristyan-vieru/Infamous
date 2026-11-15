@@ -1,0 +1,123 @@
+from pathlib import Path
+import pandas as pd
+from PIL import Image
+import torch
+import torch.nn as nn
+import torch.optim as optim
+from torch.utils.data import Dataset, DataLoader
+from torchvision import models, transforms
+
+# 1. Dataset personalizat pentru încălțăminte
+class ShoeDataset(Dataset):
+    def __init__(self, csv_file, img_dir, transform=None):
+        self.df = pd.read_csv(csv_file)
+        self.img_dir = Path(img_dir)
+        self.transform = transform
+        self.classes = ['adidas', 'converse', 'nike']
+        self.class_to_idx = {cls: i for i, cls in enumerate(self.classes)}
+
+    def __len__(self):
+        return len(self.df)
+
+    def __getitem__(self, idx):
+        row = self.df.iloc[idx]
+        img_name = row['filename']
+        label_str = row['label']
+        
+        img_path = self.img_dir / img_name
+        image = Image.open(img_path).convert('RGB')
+        label = self.class_to_idx[label_str]
+        
+        if self.transform:
+            image = self.transform(image)
+            
+        return image, label
+
+# 2. Arhitectura bazată pe ResNet50 pre-antrenat
+class ShoeClassifier(nn.Module):
+    def __init__(self, num_classes=3, threshold=0.70):
+        super(ShoeClassifier, self).__init__()
+        self.backbone = models.resnet50(weights=models.ResNet50_Weights.DEFAULT)
+        in_features = self.backbone.fc.in_features
+        self.backbone.fc = nn.Linear(in_features, num_classes)
+        self.threshold = threshold
+        self.classes = ['adidas', 'converse', 'nike']
+
+    def forward(self, x):
+        return self.backbone(x)
+
+    def predict(self, x):
+        self.eval()
+        with torch.no_grad():
+            logits = self.forward(x)
+            probs = torch.softmax(logits, dim=1)
+            max_probs, preds = torch.max(probs, dim=1)
+            
+            results = []
+            for max_p, pred in zip(max_probs, preds):
+                if max_p.item() < self.threshold:
+                    results.append("unknown")
+                else:
+                    results.append(self.classes[pred.item()])
+            return results
+
+def train_and_save():
+    project_dir = Path(__file__).resolve().parent
+
+    # Transformări pentru imagini de 256x256
+    train_transform = transforms.Compose([
+        transforms.Resize((256, 256)),
+        transforms.RandomHorizontalFlip(),
+        transforms.ColorJitter(brightness=0.2, contrast=0.2),
+        transforms.ToTensor(),
+        transforms.Normalize(mean=[0.485, 0.456, 0.406], 
+                             std=[0.229, 0.224, 0.225])
+    ])
+
+    dataset = ShoeDataset(
+        csv_file=project_dir / 'train-output.csv',
+        img_dir=project_dir / 'train-input',
+        transform=train_transform,
+    )
+    dataloader = DataLoader(dataset, batch_size=32, shuffle=True, num_workers=2)
+
+    device = torch.device('cuda' if torch.cuda.is_available() else 'cpu')
+    print(f"Se rulează pe dispozitivul: {device}")
+
+    model = ShoeClassifier(num_classes=3, threshold=0.70)
+    model.to(device)
+
+    criterion = nn.CrossEntropyLoss()
+    optimizer = optim.Adam(model.parameters(), lr=1e-4)
+
+    # Antrenare pe 10 epoci
+    model.train()
+    epochs = 10
+    for epoch in range(epochs):
+        running_loss = 0.0
+        correct = 0
+        total = 0
+        for images, labels in dataloader:
+            images, labels = images.to(device), labels.to(device)
+            
+            optimizer.zero_grad()
+            outputs = model(images)
+            loss = criterion(outputs, labels)
+            loss.backward()
+            optimizer.step()
+            
+            running_loss += loss.item() * images.size(0)
+            _, predicted = outputs.max(1)
+            total += labels.size(0)
+            correct += predicted.eq(labels).sum().item()
+            
+        epoch_loss = running_loss / total
+        epoch_acc = correct / total
+        print(f"Epoca {epoch+1}/{epochs} - Loss: {epoch_loss:.4f} - Acuratețe: {epoch_acc:.4f}")
+
+    # Salvăm întregul model direct ca main.pt
+    torch.save(model, project_dir / 'main.pt')
+    print("Fișierul main.pt a fost generat cu succes!")
+
+if __name__ == '__main__':
+    train_and_save()
