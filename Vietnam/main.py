@@ -37,9 +37,11 @@ class ShoeDataset(Dataset):
 class ShoeClassifier(nn.Module):
     def __init__(self, num_classes=3, threshold=0.70):
         super(ShoeClassifier, self).__init__()
-        self.backbone = models.resnet50(weights=models.ResNet50_Weights.DEFAULT)
-        in_features = self.backbone.fc.in_features
-        self.backbone.fc = nn.Linear(in_features, num_classes)
+        self.backbone = models.mobilenet_v3_small(
+            weights=models.MobileNet_V3_Small_Weights.DEFAULT
+        )
+        in_features = self.backbone.classifier[3].in_features
+        self.backbone.classifier[3] = nn.Linear(in_features, num_classes)
         self.threshold = threshold
         self.classes = ['adidas', 'converse', 'nike']
 
@@ -116,8 +118,13 @@ def train_and_save():
         print(f"Epoca {epoch+1}/{epochs} - Loss: {epoch_loss:.4f} - Acuratețe: {epoch_acc:.4f}")
 
     # Salvăm întregul model direct ca main.pt
-    torch.save(model, project_dir / 'main.pt')
-    print("Fișierul main.pt a fost generat cu succes!")
+    model.to('cpu')
+    out_path = project_dir / 'main.pt'
+    torch.save(model, out_path)
+
+    size_mb = out_path.stat().st_size / (1024 * 1024)
+    print(f"main.pt generat: {size_mb:.2f} MB")
+    assert size_mb <= 10, f"main.pt are {size_mb:.2f} MB, depășește 10 MB!"
 
 if __name__ == '__main__':
     train_and_save()
