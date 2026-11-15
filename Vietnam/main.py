@@ -119,13 +119,21 @@ def train_and_save():
     ckpt = {
         'tau': 0.70,
         'threshold': 0.70,
+        'mean': [0.485, 0.456, 0.406],
+        'std': [0.229, 0.224, 0.225],
         'model_state_dict': sd,
         'state_dict': sd,
         'model': sd,
         'classes': CLASSES,
         'class_names': CLASSES,
+        'labels': CLASSES,
+        'class_to_idx': {c: i for i, c in enumerate(CLASSES)},
+        'idx_to_class': {i: c for i, c in enumerate(CLASSES)},
+        'num_classes': len(CLASSES),
         'arch': 'mobilenet_v3_small',
         'img_size': 256,
+        'size': 256,
+        'input_size': 256,
     }
     torch.save(ckpt, out_path)
 
