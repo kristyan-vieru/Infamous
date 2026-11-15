@@ -7,13 +7,15 @@ import torch.optim as optim
 from torch.utils.data import Dataset, DataLoader
 from torchvision import models, transforms
 
+CLASSES = ['adidas', 'converse', 'nike']
+
 # 1. Dataset personalizat pentru încălțăminte
 class ShoeDataset(Dataset):
     def __init__(self, csv_file, img_dir, transform=None):
         self.df = pd.read_csv(csv_file)
         self.img_dir = Path(img_dir)
         self.transform = transform
-        self.classes = ['adidas', 'converse', 'nike']
+        self.classes = CLASSES
         self.class_to_idx = {cls: i for i, cls in enumerate(self.classes)}
 
     def __len__(self):
@@ -21,29 +23,25 @@ class ShoeDataset(Dataset):
 
     def __getitem__(self, idx):
         row = self.df.iloc[idx]
-        img_name = row['filename']
-        label_str = row['label']
-        
-        img_path = self.img_dir / img_name
+        img_path = self.img_dir / row['filename']
         image = Image.open(img_path).convert('RGB')
-        label = self.class_to_idx[label_str]
-        
+        label = self.class_to_idx[row['label']]
+
         if self.transform:
             image = self.transform(image)
-            
+
         return image, label
 
-# 2. Arhitectura bazată pe ResNet50 pre-antrenat
+# 2. Arhitectura bazată pe MobileNetV3-Small
 class ShoeClassifier(nn.Module):
-    def __init__(self, num_classes=3, threshold=0.70):
-        super(ShoeClassifier, self).__init__()
-        self.backbone = models.mobilenet_v3_small(
-            weights=models.MobileNet_V3_Small_Weights.DEFAULT
-        )
+    def __init__(self, num_classes=3, threshold=0.70, pretrained=True):
+        super().__init__()
+        weights = models.MobileNet_V3_Small_Weights.DEFAULT if pretrained else None
+        self.backbone = models.mobilenet_v3_small(weights=weights)
         in_features = self.backbone.classifier[3].in_features
         self.backbone.classifier[3] = nn.Linear(in_features, num_classes)
         self.threshold = threshold
-        self.classes = ['adidas', 'converse', 'nike']
+        self.classes = CLASSES
 
     def forward(self, x):
         return self.backbone(x)
@@ -51,10 +49,9 @@ class ShoeClassifier(nn.Module):
     def predict(self, x):
         self.eval()
         with torch.no_grad():
-            logits = self.forward(x)
-            probs = torch.softmax(logits, dim=1)
+            probs = torch.softmax(self.forward(x), dim=1)
             max_probs, preds = torch.max(probs, dim=1)
-            
+
             results = []
             for max_p, pred in zip(max_probs, preds):
                 if max_p.item() < self.threshold:
@@ -66,13 +63,12 @@ class ShoeClassifier(nn.Module):
 def train_and_save():
     project_dir = Path(__file__).resolve().parent
 
-    # Transformări pentru imagini de 256x256
     train_transform = transforms.Compose([
         transforms.Resize((256, 256)),
         transforms.RandomHorizontalFlip(),
         transforms.ColorJitter(brightness=0.2, contrast=0.2),
         transforms.ToTensor(),
-        transforms.Normalize(mean=[0.485, 0.456, 0.406], 
+        transforms.Normalize(mean=[0.485, 0.456, 0.406],
                              std=[0.229, 0.224, 0.225])
     ])
 
@@ -92,7 +88,6 @@ def train_and_save():
     criterion = nn.CrossEntropyLoss()
     optimizer = optim.Adam(model.parameters(), lr=1e-4)
 
-    # Antrenare pe 10 epoci
     model.train()
     epochs = 10
     for epoch in range(epochs):
@@ -101,26 +96,33 @@ def train_and_save():
         total = 0
         for images, labels in dataloader:
             images, labels = images.to(device), labels.to(device)
-            
+
             optimizer.zero_grad()
             outputs = model(images)
             loss = criterion(outputs, labels)
             loss.backward()
             optimizer.step()
-            
+
             running_loss += loss.item() * images.size(0)
             _, predicted = outputs.max(1)
             total += labels.size(0)
             correct += predicted.eq(labels).sum().item()
-            
+
         epoch_loss = running_loss / total
         epoch_acc = correct / total
         print(f"Epoca {epoch+1}/{epochs} - Loss: {epoch_loss:.4f} - Acuratețe: {epoch_acc:.4f}")
 
-    # Salvăm întregul model direct ca main.pt
+    # Salvăm doar greutățile (+ metadate simple), compatibil cu weights_only=True
     model.to('cpu')
     out_path = project_dir / 'main.pt'
-    torch.save(model, out_path)
+    ckpt = {
+        'model_state_dict': model.state_dict(),
+        'classes': CLASSES,
+        'threshold': 0.70,
+        'arch': 'mobilenet_v3_small',
+        'img_size': 256,
+    }
+    torch.save(ckpt, out_path)
 
     size_mb = out_path.stat().st_size / (1024 * 1024)
     print(f"main.pt generat: {size_mb:.2f} MB")
