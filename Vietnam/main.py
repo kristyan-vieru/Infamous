@@ -115,10 +115,15 @@ def train_and_save():
     # Salvăm doar greutățile (+ metadate simple), compatibil cu weights_only=True
     model.to('cpu')
     out_path = project_dir / 'main.pt'
+    sd = model.state_dict()
     ckpt = {
-        'model_state_dict': model.state_dict(),
-        'classes': CLASSES,
+        'tau': 0.70,
         'threshold': 0.70,
+        'model_state_dict': sd,
+        'state_dict': sd,
+        'model': sd,
+        'classes': CLASSES,
+        'class_names': CLASSES,
         'arch': 'mobilenet_v3_small',
         'img_size': 256,
     }
